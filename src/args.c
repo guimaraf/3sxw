@@ -7,6 +7,10 @@ void read_args(int argc, const char* argv[], Configuration* configuration) {
     struct argparse_option options[] = {
         OPT_HELP(),
 
+        OPT_GROUP("Resource setup"),
+        OPT_BOOLEAN(0, "prepare-resources", &configuration->prepare_resources, "Prepare the game resources and exit.", NULL, 0, 0),
+        OPT_STRING(0, "game-media", &configuration->game_media, "Path to a PlayStation 2 ISO or an extracted SF33RD.AFS.", NULL, 0, 0),
+
         OPT_GROUP("Runtime diagnostics"),
         OPT_BOOLEAN(0, "debug-mode", &configuration->debug_runtime.enabled, "Enable runtime diagnostic mode.", NULL, 0, 0),
         OPT_BOOLEAN(0,

@@ -18,6 +18,8 @@ typedef struct TestRunnerConfiguration {
 
 typedef struct Configuration {
     DebugRuntimeConfiguration debug_runtime;
+    int prepare_resources;
+    const char* game_media;
 #if DEBUG
     TestRunnerConfiguration test;
 #endif

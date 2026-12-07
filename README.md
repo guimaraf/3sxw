@@ -115,6 +115,12 @@ The resource startup flow validates `SF33RD.AFS` before gameplay begins. If the 
 
 Critical runtime failures are written to the portable `data/error.log` file in Release builds. Texture, audio, resource, and screenshot failure paths include the affected file or operation whenever that information is available.
 
+### RecompLauncher
+
+Desktop packages built from this source include a profile for [3SXW in RecompLauncher](https://recomplauncher.com/game/3sxw). In Easy Setup, select a compatible PlayStation 2 ISO from your own disc or the `SF33RD.AFS` file you extracted from it. The game verifies the resource and keeps a local copy so Play can start without the ISO. Launcher Settings edit the same portable `data/config` as the standalone configurator, and save backups cover the virtual memory cards under `data/saves/`, including replays.
+
+For unattended setup outside the launcher, run the game executable with `--prepare-resources` and `--game-media=<path>`. Pass the second argument as one quoted argument when its path has spaces. You can also launch the game normally and use its ISO picker or provide the AFS in `resources/`.
+
 ### Rendering and audio stability
 
 The sprite rendering path uses bounded buffering and asynchronous queue processing to avoid the repeated creation and destruction pattern that caused micro-stuttering in the original port. Texture operations include additional validation and fail safely when a resource cannot be prepared.
@@ -129,7 +135,9 @@ The sound shutdown interface is now declared consistently between the game and p
 
 Windows is the primary and extensively tested target. Linux and macOS build and installation flows are prepared, but runtime validation on real Linux and Mac hardware is still pending. See the platform-specific [Windows](docs/buildWindows.md), [Linux](docs/buildLinux.md), and [macOS](docs/buildMac.md) guides.
 
-GitHub Actions builds and installs portable Windows, Linux, and macOS application folders for every push and pull request to `main`. Each platform folder is published as a workflow artifact for download. The separate manual release workflow continues to produce the distributable archives.
+The desktop `Build` workflows attach portable folders to runs for `main`. For distributable packages, use the manual `Release` workflow. It reads the desktop version from `VERSION` and verifies the final Windows ZIP, Linux TAR.GZ, and macOS DMG. Download all three and `SHA256SUMS.sha256` from the `3SXW-v<version>-release` artifact. Enable `create_draft` to also attach them to a GitHub release draft for the matching version tag.
+
+Pushing a version tag matching `VERSION` also publishes the validated packages automatically.
 
 ### Gill available from the start
 
@@ -291,6 +299,12 @@ O fluxo de inicializacao valida o arquivo `SF33RD.AFS` antes de iniciar o gamepl
 
 Falhas criticas em runtime sao registradas no arquivo portatil `data/error.log`, inclusive em builds Release. Os tratamentos de textura, audio, recursos e capturas informam o arquivo ou a operacao afetada sempre que essa informacao estiver disponivel.
 
+### RecompLauncher
+
+Os pacotes desktop gerados a partir deste codigo incluem um perfil para o [3SXW no RecompLauncher](https://recomplauncher.com/game/3sxw). No Easy Setup, selecione uma ISO de PlayStation 2 compativel do seu proprio disco ou o arquivo `SF33RD.AFS` extraido dele. O jogo verifica o recurso e guarda uma copia local para abrir sem a ISO. As configuracoes do launcher editam o mesmo `data/config` portatil do configurador, e o backup cobre os cartoes de memoria virtuais em `data/saves/`, incluindo replays.
+
+Para preparar sem interface fora do launcher, execute o binario do jogo com `--prepare-resources` e `--game-media=<caminho>`. Passe o segundo argumento inteiro entre aspas se o caminho tiver espacos. Voce tambem pode iniciar o jogo normalmente e usar o seletor de ISO ou colocar o AFS em `resources/`.
+
 ### Estabilidade de renderizacao e audio
 
 O fluxo de renderizacao de sprites usa buffers limitados e processamento assincrono da fila, evitando o padrao de criacao e destruicao repetida que causava micro-stuttering no port original. Operacoes de textura possuem validacoes adicionais e falham de forma segura quando algum recurso nao pode ser preparado.
@@ -305,7 +319,9 @@ A interface de encerramento do sistema de som agora esta declarada de forma cons
 
 O Windows e a plataforma principal e foi amplamente testado. Os fluxos de compilacao e instalacao para Linux e macOS estao preparados, mas a validacao de execucao em hardware real com Linux e Mac ainda esta pendente. Consulte os guias especificos para [Windows](docs/buildWindows.md), [Linux](docs/buildLinux.md) e [macOS](docs/buildMac.md).
 
-O GitHub Actions compila e instala pastas portateis para Windows, Linux e macOS em cada push e pull request para `main`. A pasta de cada plataforma e publicada como artefato do workflow para download. O workflow manual de release continua responsavel pelos arquivos distribuiveis compactados.
+Os workflows de desktop `Build` anexam pastas portateis as execucoes para `main`. Para gerar os arquivos distribuiveis, use o workflow manual `Release`. Ele le a versao desktop de `VERSION` e verifica o ZIP de Windows, o TAR.GZ de Linux e o DMG de macOS. Baixe os tres arquivos e o `SHA256SUMS.sha256` no artefato `3SXW-v<versao>-release`. Marque `create_draft` para tambem anexa-los a um rascunho de release do GitHub com a tag da versao.
+
+O envio de uma tag correspondente a `VERSION` tambem publica automaticamente os pacotes validados.
 
 ### Gill disponivel desde o inicio
 

@@ -1,10 +1,13 @@
 #include "port/resources.h"
 #include "port/paths.h"
+#include "port/single_instance.h"
 #include "port/utils.h"
 #include "utils/sha256.h"
 
 #include <SDL3/SDL.h>
 #include <cdio/iso9660.h>
+#include <stdio.h>
+#include <string.h>
 
 #define EXPECTED_AFS_SHA "f9fa50f3a124ec9fa9465aa9c8546c2d867887eb39f711a070762a0324ba5604"
 #define ERROR_LEN_MAX 512
@@ -13,6 +16,8 @@
 
 typedef enum FlowState { INIT, DIALOG_OPENED, COPY_ERROR, COPY_FATAL_ERROR, COPY_SUCCESS, COPY_CANCELED } ResourceCopyingFlowState;
 typedef enum DialogResult { DIALOG_RESULT_NONE, DIALOG_RESULT_SELECTED, DIALOG_RESULT_CANCELED, DIALOG_RESULT_ERROR } DialogResult;
+
+typedef enum ResourceCopyResult { RESOURCE_COPIED, RESOURCE_INVALID_MEDIA, RESOURCE_COPY_ERROR } ResourceCopyResult;
 
 static ResourceCopyingFlowState flow_state = INIT;
 static SDL_Window* dialog_owner_window = NULL;
@@ -114,54 +119,85 @@ static void open_file_dialog_callback(void* userdata, const char* const* filelis
     SDL_UnlockMutex(dialog_result_mutex);
 }
 
-static bool copy_resources_from_iso(const char* iso_path) {
+static bool resource_checksum_matches(const char* path) {
+    SDL_IOStream* io = SDL_IOFromFile(path, "rb");
+    if (io == NULL) {
+        return false;
+    }
+
+    sha256 sha;
+    if (!sha256_init(&sha)) {
+        SDL_CloseIO(io);
+        return false;
+    }
+
+    uint8_t buffer[16 * 1024];
+    size_t bytes_read;
+    while ((bytes_read = SDL_ReadIO(io, buffer, sizeof(buffer))) != 0) {
+        if (!sha256_append(&sha, buffer, bytes_read)) {
+            break;
+        }
+    }
+
+    const bool reached_end = SDL_GetIOStatus(io) == SDL_IO_STATUS_EOF;
+    const bool closed = SDL_CloseIO(io);
+    char hex[SHA256_HEX_SIZE];
+    const bool hashed = sha256_finalize_hex(&sha, hex);
+    return bytes_read == 0 && reached_end && closed && hashed && SDL_strcmp(hex, EXPECTED_AFS_SHA) == 0;
+}
+
+static ResourceCopyResult extract_iso_resource(const char* iso_path, const char* output, bool unattended) {
     iso9660_t* iso = iso9660_open(iso_path);
 
     if (iso == NULL) {
         SDL_snprintf(error, ERROR_LEN_MAX, "Failed to open the selected ISO:\n%s", iso_path);
-        return false;
+        return RESOURCE_INVALID_MEDIA;
     }
 
     iso9660_stat_t* stat = iso9660_ifs_stat(iso, "/THIRD/SF33RD.AFS;1");
 
     if (stat == NULL) {
         stat = iso9660_ifs_stat(iso, "/SF33RD.AFS;1");
-
-        if (stat == NULL) {
-            iso9660_close(iso);
-            SDL_snprintf(error,
-                         ERROR_LEN_MAX,
-                         "The required SF33RD.AFS file was not found in the selected ISO:\n%s",
-                         iso_path);
-            return false;
+    }
+    if (stat == NULL || stat->type != _STAT_FILE || stat->total_size == 0) {
+        if (stat != NULL) {
+            iso9660_stat_free(stat);
         }
-    }
-
-    if (!create_resources_directory()) {
-        iso9660_stat_free(stat);
         iso9660_close(iso);
-        return false;
+        SDL_snprintf(error,
+                     ERROR_LEN_MAX,
+                     "A readable SF33RD.AFS was not found in the selected ISO.\n%s",
+                     iso_path);
+        return RESOURCE_INVALID_MEDIA;
     }
 
-    const char* dst_path = Resources_GetAFSPath();
-    SDL_IOStream* dst_io = SDL_IOFromFile(dst_path, "wb");
+    SDL_IOStream* dst_io = SDL_IOFromFile(output, "wb");
 
     if (dst_io == NULL) {
         iso9660_stat_free(stat);
         iso9660_close(iso);
-        SDL_snprintf(error, ERROR_LEN_MAX, "Failed to create the resource file:\n%s\n\n%s", dst_path, SDL_GetError());
-        return false;
+        SDL_snprintf(error, ERROR_LEN_MAX, "Failed to create the resource file:\n%s\n\n%s", output, SDL_GetError());
+        return RESOURCE_COPY_ERROR;
     }
 
     uint8_t buffer[BUFFER_SIZE];
     uint64_t bytes_remaining = stat->total_size;
     lsn_t current_lsn = stat->lsn;
-    bool copy_failed = false;
-
+    ResourceCopyResult result = RESOURCE_COPIED;
+    int last_progress = 0;
 #if CHECKSUM
-    sha256 sha;
-    sha256_init(&sha);
+    const bool verify_checksum = true;
+#else
+    const bool verify_checksum = unattended;
 #endif
+    sha256 sha;
+    if (verify_checksum && !sha256_init(&sha)) {
+        SDL_CloseIO(dst_io);
+        iso9660_stat_free(stat);
+        iso9660_close(iso);
+        SDL_snprintf(error, ERROR_LEN_MAX, "Couldn't initialize verification for SF33RD.AFS.");
+        return RESOURCE_COPY_ERROR;
+    }
 
     while (bytes_remaining > 0) {
         const size_t bytes_to_read = (size_t)SDL_min(sizeof(buffer), bytes_remaining);
@@ -175,7 +211,7 @@ static bool copy_resources_from_iso(const char* iso_path) {
                          iso_path,
                          bytes_to_read,
                          bytes_read);
-            copy_failed = true;
+            result = RESOURCE_INVALID_MEDIA;
             break;
         }
 
@@ -185,52 +221,135 @@ static bool copy_resources_from_iso(const char* iso_path) {
             SDL_snprintf(error,
                          ERROR_LEN_MAX,
                          "Failed to write the complete resource file:\n%s\n\n%s",
-                         dst_path,
+                         output,
                          SDL_GetError());
-            copy_failed = true;
+            result = RESOURCE_COPY_ERROR;
             break;
         }
 
-#if CHECKSUM
-        sha256_append(&sha, buffer, bytes_to_read);
-#endif
+        if (verify_checksum && !sha256_append(&sha, buffer, bytes_to_read)) {
+            SDL_snprintf(error, ERROR_LEN_MAX, "Couldn't calculate the SF33RD.AFS checksum.");
+            result = RESOURCE_COPY_ERROR;
+            break;
+        }
 
         bytes_remaining -= bytes_to_read;
         current_lsn += sectors_to_read;
+
+        const int progress = (int)(10 * (stat->total_size - bytes_remaining) / stat->total_size);
+        if (unattended && progress > last_progress && progress < 10) {
+            printf("progress 0.%d Extracting SF33RD.AFS\n", progress);
+            fflush(stdout);
+            last_progress = progress;
+        }
     }
 
     iso9660_stat_free(stat);
     iso9660_close(iso);
 
-    if (!SDL_CloseIO(dst_io)) {
-        SDL_snprintf(error, ERROR_LEN_MAX, "Failed to finish writing the resource file:\n%s\n\n%s", dst_path, SDL_GetError());
-        copy_failed = true;
+    if (!SDL_CloseIO(dst_io) && result == RESOURCE_COPIED) {
+        SDL_snprintf(error, ERROR_LEN_MAX, "Failed to finish writing the resource file:\n%s\n\n%s", output, SDL_GetError());
+        result = RESOURCE_COPY_ERROR;
     }
 
-    if (copy_failed) {
-        SDL_RemovePath(dst_path);
-        return false;
+    if (verify_checksum) {
+        char hex[SHA256_HEX_SIZE];
+        const bool hashed = sha256_finalize_hex(&sha, hex);
+        if (result == RESOURCE_COPIED) {
+            if (!hashed) {
+                SDL_snprintf(error, ERROR_LEN_MAX, "Couldn't calculate the SF33RD.AFS checksum.");
+                result = RESOURCE_COPY_ERROR;
+            } else if (SDL_strcmp(hex, EXPECTED_AFS_SHA) != 0) {
+                SDL_snprintf(error, ERROR_LEN_MAX, "SF33RD.AFS does not match the version supported by 3SXW.");
+                result = RESOURCE_INVALID_MEDIA;
+            }
+        }
     }
 
-#if CHECKSUM
-    char hex[SHA256_HEX_SIZE];
-    sha256_finalize_hex(&sha, hex);
+    return result;
+}
 
-    if (SDL_strncmp(hex, EXPECTED_AFS_SHA, sizeof(hex)) == 0) {
-        return true;
+static ResourceCopyResult copy_afs_resource(const char* source, const char* output) {
+    if (!file_exists(source)) {
+        SDL_snprintf(error, ERROR_LEN_MAX, "Select a readable SF33RD.AFS file.");
+        return RESOURCE_INVALID_MEDIA;
+    }
+    if (!SDL_CopyFile(source, output)) {
+        SDL_snprintf(error, ERROR_LEN_MAX, "Failed to copy SF33RD.AFS.\n%s", SDL_GetError());
+        return RESOURCE_COPY_ERROR;
+    }
+    if (!resource_checksum_matches(output)) {
+        SDL_snprintf(error, ERROR_LEN_MAX, "SF33RD.AFS does not match the version supported by 3SXW.");
+        return RESOURCE_INVALID_MEDIA;
+    }
+    return RESOURCE_COPIED;
+}
+
+static ResourceCopyResult install_resources(const char* media_path, bool unattended) {
+    const char* extension = strrchr(media_path, '.');
+    const bool is_afs = unattended && extension != NULL && SDL_strcasecmp(extension, ".afs") == 0;
+    if (unattended && !is_afs && (extension == NULL || SDL_strcasecmp(extension, ".iso") != 0)) {
+        SDL_snprintf(error, ERROR_LEN_MAX, "Select a compatible .iso or .afs file.");
+        return RESOURCE_INVALID_MEDIA;
     }
 
-    SDL_snprintf(error,
-                 ERROR_LEN_MAX,
-                 "Incorrect checksum for the copied resource:\n%s\n\nExpected %s, got %s.",
-                 dst_path,
-                 EXPECTED_AFS_SHA,
-                 hex);
-    SDL_RemovePath(dst_path);
-    return false;
-#else
-    return true;
-#endif
+    if (!create_resources_directory()) {
+        return RESOURCE_COPY_ERROR;
+    }
+
+    const char* dst_path = Resources_GetAFSPath();
+    char* temporary_path = NULL;
+    if (dst_path == NULL || SDL_asprintf(&temporary_path, "%s.setup-tmp", dst_path) < 0 || temporary_path == NULL) {
+        SDL_snprintf(error, ERROR_LEN_MAX, "Couldn't allocate the resource output path.");
+        return RESOURCE_COPY_ERROR;
+    }
+
+    // The game lock excludes other writers. A retry replaces a partial copy.
+    ResourceCopyResult result = is_afs ? copy_afs_resource(media_path, temporary_path)
+                                      : extract_iso_resource(media_path, temporary_path, unattended);
+    if (result == RESOURCE_COPIED && !SDL_RenamePath(temporary_path, dst_path)) {
+        SDL_snprintf(error, ERROR_LEN_MAX, "Failed to install SF33RD.AFS:\n%s\n\n%s", dst_path, SDL_GetError());
+        result = RESOURCE_COPY_ERROR;
+    }
+
+    if (result != RESOURCE_COPIED) {
+        SDL_RemovePath(temporary_path);
+    }
+    SDL_free(temporary_path);
+    return result;
+}
+
+int Resources_Prepare(const char* media_path) {
+    const SingleInstanceResult lock = SingleInstance_Acquire(error, sizeof(error));
+    if (lock != SINGLE_INSTANCE_ACQUIRED) {
+        fprintf(stderr,
+                "%s\n",
+                lock == SINGLE_INSTANCE_ALREADY_RUNNING ? "Close the running 3SXW instance and retry setup." : error);
+        return 1;
+    }
+
+    puts("progress 0 Checking existing game resources");
+    fflush(stdout);
+    const char* path = Resources_GetAFSPath();
+    ResourceCopyResult result = RESOURCE_COPY_ERROR;
+    if (path != NULL && resource_checksum_matches(path)) {
+        puts("progress 1 Already built");
+        result = RESOURCE_COPIED;
+    } else if (media_path == NULL || *media_path == '\0') {
+        fputs("wrong-input game Select a compatible PlayStation 2 ISO or an extracted SF33RD.AFS.\n", stderr);
+    } else {
+        result = install_resources(media_path, true);
+        if (result == RESOURCE_COPIED) {
+            puts("progress 1 Game resources ready");
+        } else if (result == RESOURCE_INVALID_MEDIA) {
+            fprintf(stderr, "wrong-input game %.*s\n", (int)strcspn(error, "\r\n"), error);
+        } else {
+            fprintf(stderr, "%s\n", error);
+        }
+    }
+
+    SingleInstance_Release();
+    return result == RESOURCE_COPIED ? 0 : 1;
 }
 
 static void open_dialog() {
@@ -281,7 +400,7 @@ static void process_dialog_result() {
         break;
 
     case DIALOG_RESULT_SELECTED:
-        flow_state = copy_resources_from_iso(iso_path) ? COPY_SUCCESS : COPY_ERROR;
+        flow_state = install_resources(iso_path, false) == RESOURCE_COPIED ? COPY_SUCCESS : COPY_ERROR;
         break;
 
     case DIALOG_RESULT_CANCELED:
@@ -301,6 +420,10 @@ char* Resources_GetPath(const char* file_path) {
     const char* base = Paths_GetPrefPath();
     char* full_path = NULL;
 
+    if (base == NULL) {
+        return NULL;
+    }
+
     if (file_path == NULL) {
         SDL_asprintf(&full_path, "%sresources/", base);
     } else {
@@ -312,49 +435,14 @@ char* Resources_GetPath(const char* file_path) {
 
 bool Resources_Check() {
     const char* afs_path = Resources_GetAFSPath();
-    const bool afs_present = file_exists(afs_path);
+    const bool afs_present = afs_path != NULL && file_exists(afs_path);
 
     if (!afs_present) {
         return false;
     }
 
 #if CHECKSUM
-    sha256 sha;
-    sha256_init(&sha);
-
-    const size_t chunk_size = 10 * 1024;
-    void* buf = SDL_malloc(chunk_size);
-    SDL_IOStream* io = SDL_IOFromFile(afs_path, "rb");
-
-    if (buf == NULL || io == NULL) {
-        SDL_free(buf);
-        if (io != NULL) {
-            SDL_CloseIO(io);
-        }
-        return false;
-    }
-
-    while (true) {
-        const size_t bytes_read = SDL_ReadIO(io, buf, chunk_size);
-
-        if (bytes_read == 0) {
-            break;
-        }
-
-        sha256_append(&sha, buf, bytes_read);
-    }
-
-    SDL_free(buf);
-    const bool read_failed = SDL_GetIOStatus(io) == SDL_IO_STATUS_ERROR;
-    const bool close_failed = !SDL_CloseIO(io);
-
-    if (read_failed || close_failed) {
-        return false;
-    }
-
-    char hex[SHA256_HEX_SIZE];
-    sha256_finalize_hex(&sha, hex);
-    return SDL_strncmp(hex, EXPECTED_AFS_SHA, sizeof(hex)) == 0;
+    return resource_checksum_matches(afs_path);
 #else
     return true;
 #endif

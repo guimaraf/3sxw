@@ -2,6 +2,18 @@
 
 #include <SDL3/SDL.h>
 
+#if defined(_WIN32)
+#include <cdio/utf8.h>
+#endif
+
+FILE* dict_open(const char* path) {
+#if defined(_WIN32)
+    return fopen_utf8(path, "r");
+#else
+    return fopen(path, "r");
+#endif
+}
+
 void trim(char* string) {
     char* p = string;
 

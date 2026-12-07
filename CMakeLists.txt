@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
-project(SF3 LANGUAGES C)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" SF3_DESKTOP_VERSION LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+project(SF3 VERSION ${SF3_DESKTOP_VERSION} LANGUAGES C)
 
 # ======================================
 # Options and platform setup
@@ -30,6 +32,11 @@ if(WIN32)
         OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/src/sf3.ico"
     )
     list(APPEND GAME_SRC "${WINDOWS_RESOURCE_FILE}")
+
+    set(SF3_WINDOWS_DESCRIPTION "3SXW")
+    set(SF3_WINDOWS_FILENAME "SF3.exe")
+    configure_file(cmake/WindowsVersion.rc.in sf3-version.rc @ONLY)
+    list(APPEND GAME_SRC "${CMAKE_CURRENT_BINARY_DIR}/sf3-version.rc")
 endif()
 
 add_executable(SF3 MACOSX_BUNDLE
@@ -103,6 +110,9 @@ if(APPLE)
     set_target_properties(SF3 PROPERTIES
         OUTPUT_NAME "3SX"
         MACOSX_BUNDLE_BUNDLE_NAME "3SX"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "com.crowded-street.3sx"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         INSTALL_RPATH "@executable_path/../Frameworks"
     )
 elseif(UNIX AND NOT APPLE)
@@ -316,10 +326,11 @@ elseif(UNIX)
     )
 
     file(GLOB FFMPEG_SO "${FFMPEG_ROOT}/lib/*.so*")
+    file(GLOB SDL3_SO "${SDL3_ROOT}/lib/libSDL3.so*")
 
     install(FILES
         ${FFMPEG_SO}
-        ${SDL3_ROOT}/lib/libSDL3.so
+        ${SDL3_SO}
         DESTINATION lib
     )
 
@@ -346,11 +357,31 @@ foreach(REQUIRED_BEZEL_IMAGE_FILE IN ITEMS
 endforeach()
 
 if(APPLE)
-    set(GAME_DATA_INSTALL_DIR "3SX.app/Contents/MacOS/data")
+    set(RECOMPLAUNCHER_PROGRAM "3SX.app")
+    set(RECOMPLAUNCHER_INSTALL_DIR ".")
+    set(RECOMPLAUNCHER_GAME_SUBDIR "")
+elseif(WIN32)
+    # The launcher unwraps the sole bin/ directory in the Windows archive.
+    set(RECOMPLAUNCHER_PROGRAM "SF3.exe")
+    set(RECOMPLAUNCHER_INSTALL_DIR "bin")
+    set(RECOMPLAUNCHER_GAME_SUBDIR "")
+elseif(UNIX)
+    set(RECOMPLAUNCHER_PROGRAM "bin/SF3")
+    set(RECOMPLAUNCHER_INSTALL_DIR ".")
+    set(RECOMPLAUNCHER_GAME_SUBDIR "bin/")
+endif()
+
+if(DEFINED RECOMPLAUNCHER_PROGRAM)
+    configure_file(cmake/recomplauncher.json.in recomplauncher.json @ONLY)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/recomplauncher.json" DESTINATION "${RECOMPLAUNCHER_INSTALL_DIR}")
+endif()
+
+if(APPLE)
+    # SDL_GetBasePath() returns the parent of each app bundle on macOS.
+    set(GAME_DATA_INSTALL_DIR "data")
 else()
     set(GAME_DATA_INSTALL_DIR "bin/data")
 endif()
-
 install(FILES
     "${BEZEL_IMAGE_FILE}"
     "${PIXEL_PERFECT_BEZEL_IMAGE_FILE}"
@@ -365,7 +396,7 @@ install(FILES
 
 set(CPACK_PACKAGE_NAME "3SX")
 set(CPACK_PACKAGE_VENDOR "CrowdedStreet")
-set(CPACK_PACKAGE_VERSION "1.1.1")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 
 if(WIN32)
     set(CPACK_GENERATOR "ZIP")
