@@ -2,6 +2,8 @@ name: Release
 
 on:
   push:
+    branches: [main]
+    paths: [VERSION]
     tags:
       - 'v*'
       - '[0-9]*'
@@ -267,9 +269,9 @@ jobs:
           path: release-assets/
           if-no-files-found: error
 
-  draft_release:
-    name: Create optional GitHub release draft
-    if: inputs.create_draft
+  release:
+    name: Publish validated packages
+    if: github.event_name == 'push' || inputs.create_draft
     runs-on: ubuntu-latest
     needs: [metadata, collect_packages]
     concurrency:
@@ -287,12 +289,13 @@ jobs:
           name: 3SXW-v${{ needs.metadata.outputs.version }}-release
           path: release-assets
 
-      - name: Create draft and attach the validated packages
+      - name: Create release and attach the validated packages
         working-directory: release-assets
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', needs.metadata.outputs.version) }}
+          RELEASE_EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           sha256sum -c SHA256SUMS.sha256
@@ -302,39 +305,13 @@ jobs:
               exit 1
             fi
           fi
-          gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz ./*.dmg SHA256SUMS.sha256 \
-            --draft --target "$GITHUB_SHA" --title "3SXW $RELEASE_TAG" --generate-notes
-
-  release:
-    name: Publish validated tag packages
-    if: github.event_name == 'push'
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    needs: [metadata, collect_packages]
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Download release assets
-        uses: actions/download-artifact@v4
-        with:
-          name: 3SXW-v${{ needs.metadata.outputs.version }}-release
-          path: release-assets
-
-      - name: Create release and attach platform packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" release-assets/* --clobber
-          else
-            gh release create "${RELEASE_TAG}" release-assets/* \
-              --title "${RELEASE_TAG}" \
-              --generate-notes
+          options=()
+          if [[ "$RELEASE_EVENT" == workflow_dispatch ]]; then
+            options+=(--draft)
           fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::notice::A release already exists for $RELEASE_TAG. Its assets were preserved."
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz ./*.dmg SHA256SUMS.sha256 \
+            --target "$GITHUB_SHA" --title "3SXW $RELEASE_TAG" --generate-notes "${options[@]}"

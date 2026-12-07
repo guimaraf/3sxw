@@ -137,7 +137,7 @@ Windows is the primary and extensively tested target. Linux and macOS build and 
 
 The desktop `Build` workflows attach portable folders to runs for `main`. For distributable packages, use the manual `Release` workflow. It reads the desktop version from `VERSION` and verifies the final Windows ZIP, Linux TAR.GZ, and macOS DMG. Download all three and `SHA256SUMS.sha256` from the `3SXW-v<version>-release` artifact. Enable `create_draft` to also attach them to a GitHub release draft for the matching version tag.
 
-Pushing a version tag matching `VERSION` also publishes the validated packages automatically.
+Changing `VERSION` on `main` automatically publishes the validated packages under the corresponding version tag. Pushing a matching version tag also starts a release.
 
 ### Gill available from the start
 
@@ -321,7 +321,7 @@ O Windows e a plataforma principal e foi amplamente testado. Os fluxos de compil
 
 Os workflows de desktop `Build` anexam pastas portateis as execucoes para `main`. Para gerar os arquivos distribuiveis, use o workflow manual `Release`. Ele le a versao desktop de `VERSION` e verifica o ZIP de Windows, o TAR.GZ de Linux e o DMG de macOS. Baixe os tres arquivos e o `SHA256SUMS.sha256` no artefato `3SXW-v<versao>-release`. Marque `create_draft` para tambem anexa-los a um rascunho de release do GitHub com a tag da versao.
 
-O envio de uma tag correspondente a `VERSION` tambem publica automaticamente os pacotes validados.
+Alterar `VERSION` na `main` publica automaticamente os pacotes validados sob a tag correspondente. Enviar uma tag de versao correspondente tambem inicia uma release.
 
 ### Gill disponivel desde o inicio
 
