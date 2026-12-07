@@ -18,6 +18,10 @@ typedef struct TestRunnerConfiguration {
 
 typedef struct Configuration {
     DebugRuntimeConfiguration debug_runtime;
+#if !defined(SF3_UWP)
+    int prepare_resources;
+    const char* game_media;
+#endif
 #if DEBUG
     TestRunnerConfiguration test;
 #endif

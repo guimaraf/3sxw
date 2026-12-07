@@ -154,11 +154,7 @@ char* ConfigFile_CreatePath(char* error, size_t error_size) {
 
     char* data_path = NULL;
 
-#if defined(__APPLE__)
-    if (SDL_asprintf(&data_path, "%s../../../3SX.app/Contents/MacOS/data", base_path) < 0 || data_path == NULL) {
-#else
     if (SDL_asprintf(&data_path, "%sdata", base_path) < 0 || data_path == NULL) {
-#endif
         SDL_snprintf(error, error_size, "%s", Language_Get(TEXT_ERR_CREATE_CONFIG_PATH));
         return NULL;
     }

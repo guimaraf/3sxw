@@ -156,7 +156,7 @@ void Keymap_Init() {
     char* keymap_path;
     SDL_asprintf(&keymap_path, "%skeymap", pref_path);
 
-    FILE* f = fopen(keymap_path, "r");
+    FILE* f = dict_open(keymap_path);
 
     if (f == NULL) {
         // Key map doesn't exist. Write defaults

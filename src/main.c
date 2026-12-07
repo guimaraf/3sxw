@@ -49,6 +49,10 @@
 #include "port/utils.h"
 
 #include <SDL3/SDL.h>
+#if defined(_WIN32) && !defined(SF3_UWP)
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL_main.h>
+#endif
 
 #if _WIN32 && DEBUG
 // Including windows.h causes conflicts with the Polygon struct, so I just included the header where
@@ -800,7 +804,7 @@ static int loop() {
     return exit_code;
 }
 
-int main(int argc, const char* argv[]) {
+static int run_game(int argc, const char* argv[]) {
     main_argc = argc;
 
     for (int i = 0; i < argc; i++) {
@@ -815,8 +819,34 @@ int main(int argc, const char* argv[]) {
     }
 
     read_args(argc, argv, &configuration);
+#if !defined(SF3_UWP)
+    if (configuration.prepare_resources) {
+        return Resources_Prepare(configuration.game_media);
+    }
+
+    if (configuration.game_media != NULL) {
+        fputs("Use --game-media with --prepare-resources.\n", stderr);
+        return 1;
+    }
+#endif
+
     return loop();
 }
+
+#if defined(_WIN32) && !defined(SF3_UWP)
+static int SDLCALL run_game_utf8(int argc, char* argv[]) {
+    return run_game(argc, (const char**)argv);
+}
+
+int main(void) {
+    // SDL reads the Windows command line as UTF-16 and passes UTF-8 paths to the game.
+    return SDL_RunApp(0, NULL, run_game_utf8, NULL);
+}
+#else
+int main(int argc, const char* argv[]) {
+    return run_game(argc, argv);
+}
+#endif
 
 s32 mppGetFavoritePlayerNumber() {
     s32 i;

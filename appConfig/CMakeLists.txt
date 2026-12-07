@@ -21,7 +21,13 @@ if(WIN32)
         "${CMAKE_CURRENT_BINARY_DIR}/sf3config.rc"
         @ONLY
     )
-    target_sources(SF3Config PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/sf3config.rc")
+    set(SF3_WINDOWS_DESCRIPTION "3SXW Configurator")
+    set(SF3_WINDOWS_FILENAME "sf3config.exe")
+    configure_file("${CMAKE_SOURCE_DIR}/cmake/WindowsVersion.rc.in" sf3config-version.rc @ONLY)
+    target_sources(SF3Config PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}/sf3config.rc"
+        "${CMAKE_CURRENT_BINARY_DIR}/sf3config-version.rc"
+    )
 endif()
 
 target_include_directories(SF3Config PRIVATE
@@ -48,6 +54,10 @@ if(APPLE)
     target_link_libraries(SF3Config PRIVATE "${SDL3_ROOT}/lib/libSDL3.0.dylib")
     set_target_properties(SF3Config PROPERTIES
         MACOSX_BUNDLE_BUNDLE_NAME "3SX Configurator"
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/Info.plist"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "com.crowded-street.3sx.configurator"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         INSTALL_RPATH "@executable_path/../Frameworks"
     )
 

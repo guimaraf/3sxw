@@ -1,0 +1,139 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "3SXW",
+  "repo": "guimaraf/3sxw",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Street Fighter III: 3rd Strike or Anniversary Collection (PS2)",
+      "help": "Select a compatible ISO from your own disc or the SF33RD.AFS file extracted from it.",
+      "formats": [{ "type": "file", "extensions": ["iso", "afs"] }]
+    }
+  ],
+  "start": {
+    "program": ["@RECOMPLAUNCHER_PROGRAM@"]
+  },
+  "prepare": {
+    "program": ["@RECOMPLAUNCHER_PROGRAM@"],
+    "args": ["--prepare-resources", "--game-media={input:game}"],
+    "label": "Extracting and checking the game resources",
+    "done": ["{install}/@RECOMPLAUNCHER_GAME_SUBDIR@resources/SF33RD.AFS"],
+    "keeps_copy": true
+  },
+  "folders": {
+    "game": [{ "path": "{install}/@RECOMPLAUNCHER_GAME_SUBDIR@resources" }],
+    "logs": [{ "path": "{install}/@RECOMPLAUNCHER_GAME_SUBDIR@data" }]
+  },
+  "config": [
+    {
+      "format": "ini",
+      "file": [{ "path": "{install}/@RECOMPLAUNCHER_GAME_SUBDIR@data/config" }]
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen",
+      "label": "Display mode",
+      "group": "Video",
+      "choices": [
+        { "label": "Fullscreen", "set": { "fullscreen": "true" } },
+        { "label": "Windowed", "set": { "fullscreen": "false" } }
+      ],
+      "defaults": { "fullscreen": "true" }
+    },
+    {
+      "id": "aspect",
+      "label": "Aspect ratio",
+      "group": "Video",
+      "choices": [
+        { "label": "Original 4:3", "set": { "aspect-ratio": "preserve" } },
+        { "label": "Stretched", "set": { "aspect-ratio": "stretch" } }
+      ],
+      "defaults": { "aspect-ratio": "preserve" }
+    },
+    {
+      "id": "scaling",
+      "label": "Scaling filter",
+      "group": "Video",
+      "help": "Square pixels are intended for the original 4:3 presentation.",
+      "choices": [
+        { "label": "Nearest", "set": { "scale-mode": "nearest" } },
+        { "label": "Linear", "set": { "scale-mode": "linear" } },
+        { "label": "Soft linear", "set": { "scale-mode": "soft-linear" } },
+        { "label": "Square pixels", "set": { "scale-mode": "square-pixels" } }
+      ],
+      "defaults": { "scale-mode": "nearest" }
+    },
+    {
+      "id": "bezel",
+      "label": "Bezel",
+      "group": "Video",
+      "help": "Visible on a 16:9 output in fullscreen with the original aspect ratio.",
+      "when": { "fullscreen": "true", "aspect-ratio": "preserve" },
+      "choices": [
+        { "label": "Off", "set": { "bezel": "false" } },
+        { "label": "On", "set": { "bezel": "true" } }
+      ],
+      "defaults": { "bezel": "false" }
+    },
+    {
+      "id": "scanlines",
+      "label": "Scanlines",
+      "group": "Video",
+      "choices": [
+        { "label": "Off", "set": { "scanlines": "false" } },
+        { "label": "On", "set": { "scanlines": "true" } }
+      ],
+      "defaults": { "scanlines": "false" }
+    },
+    {
+      "id": "scanline_opacity",
+      "label": "Scanline opacity",
+      "group": "Video",
+      "when": { "scanlines": "true" },
+      "slider": { "key": "scanline-opacity", "min": 0, "max": 100, "step": 1, "format": "%.0f" },
+      "defaults": { "scanline-opacity": "20" }
+    },
+    {
+      "id": "window_width",
+      "label": "Window width",
+      "group": "Video",
+      "advanced": true,
+      "when": { "fullscreen": "false" },
+      "slider": { "key": "window-width", "min": 384, "max": 7680, "step": 16, "format": "%.0f" },
+      "defaults": { "window-width": "640" }
+    },
+    {
+      "id": "window_height",
+      "label": "Window height",
+      "group": "Video",
+      "advanced": true,
+      "when": { "fullscreen": "false" },
+      "slider": { "key": "window-height", "min": 288, "max": 4320, "step": 16, "format": "%.0f" },
+      "defaults": { "window-height": "480" }
+    },
+    {
+      "id": "frame_timing",
+      "label": "Frame timing",
+      "group": "Game",
+      "choices": [
+        { "label": "Arcade (59.60 FPS)", "set": { "frame-timing": "arcade" } },
+        { "label": "PlayStation 2 (59.94 FPS)", "set": { "frame-timing": "ps2" } }
+      ],
+      "defaults": { "frame-timing": "arcade" }
+    },
+    {
+      "id": "players_above_hud",
+      "label": "Draw players above HUD",
+      "group": "Game",
+      "advanced": true,
+      "choices": [
+        { "label": "Off", "set": { "draw-players-above-hud": "false" } },
+        { "label": "On", "set": { "draw-players-above-hud": "true" } }
+      ],
+      "defaults": { "draw-players-above-hud": "false" }
+    }
+  ],
+  "saves": ["{install}/@RECOMPLAUNCHER_GAME_SUBDIR@data/saves"]
+}

@@ -654,7 +654,7 @@ build or shader compilation was run by the agent. Xbox validation remains local.
 
 ## Packaging and signing
 
-This branch does not change the desktop release workflow. The local build produces
+The Xbox UWP build uses its own packaging workflow. A local build produces
 an unsigned package. Sign it with a code-signing certificate whose subject is
 `CN=3SXW` before deployment when required by the console. Keep private keys and
 passwords outside the repository. Install the matching x64 VCLibs framework dependency.
@@ -682,10 +682,9 @@ trust it.
 
 ## GitHub Actions: UWP branch
 
-Push commits to `UWP` to run only `Build (Xbox UWP)`. Desktop push workflows
-remain restricted to `main`; their jobs also skip PRs originating from `UWP`.
-Do not create release tags for experimental builds: release tags still trigger
-the existing multi-platform release workflow.
+Run `Build (Xbox UWP)` manually with `UWP` selected. Desktop push workflows
+target `main` and skip PRs from `UWP`. The separate manual `Release` workflow
+produces the Windows, Linux, and macOS archives.
 
 The Windows runner builds only `SF3UWP`, restores cached vcpkg dependencies,
 and cancels older runs on the same branch. The first dependency build can take

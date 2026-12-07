@@ -9,6 +9,10 @@ char* Resources_GetPath(const char* file_path);
 
 bool Resources_Check();
 
+#if !defined(SF3_UWP)
+int Resources_Prepare(const char* media_path);
+#endif
+
 typedef enum ResourcesFlowResult {
     RESOURCES_FLOW_IN_PROGRESS,
     RESOURCES_FLOW_READY,

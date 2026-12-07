@@ -150,7 +150,7 @@ void Config_Init() {
     char* config_path;
     SDL_asprintf(&config_path, "%sconfig", pref_path);
 
-    FILE* f = fopen(config_path, "r");
+    FILE* f = dict_open(config_path);
 
     if (f == NULL) {
         // Config doesn't exist. Write defaults

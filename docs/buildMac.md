@@ -98,18 +98,19 @@ The installed application contains:
 ```text
 build/application/3SX.app
 build/application/sf3config.app
-build/application/3SX.app/Contents/MacOS/data/img/bezel.png
+build/application/recomplauncher.json
+build/application/data/img/bezel.png
 ```
 
 The configurator's intermediate bundle is generated under `appConfig/build/`. The install step copies both application bundles and their dynamic libraries to the final layout.
 
-Create the resources directory inside the game bundle and place your legally obtained resource at:
+Create the resources directory alongside the game bundle and place your legally obtained resource at:
 
 ```text
-build/application/3SX.app/Contents/MacOS/resources/SF33RD.AFS
+build/application/resources/SF33RD.AFS
 ```
 
-The game bundle must remain writable because saves, replays, configuration, screenshots, and critical logs are stored under `3SX.app/Contents/MacOS/` for portable operation.
+Keep both apps together in a writable directory. The game and configurator use the same `data/config` beside the bundles. The game also stores saves and replays under `data/saves/`, logs under `data/`, and screenshots under `prints/`. If you followed an older guide and stored files inside `3SX.app/Contents/MacOS/`, copy the files you want to keep to the corresponding folders beside the bundle before updating.
 
 > [!WARNING]
 > If a failed CMake configuration leaves `build/` inconsistent, remove `build/CMakeCache.txt` and `build/CMakeFiles/`, or recreate the entire `build/` directory, before configuring again.
@@ -222,18 +223,19 @@ A aplicacao instalada contem:
 ```text
 build/application/3SX.app
 build/application/sf3config.app
-build/application/3SX.app/Contents/MacOS/data/img/bezel.png
+build/application/recomplauncher.json
+build/application/data/img/bezel.png
 ```
 
 O bundle intermediario do configurador e gerado em `appConfig/build/`. O passo de instalacao copia os dois bundles e suas bibliotecas dinamicas para a estrutura final.
 
-Crie a pasta de recursos dentro do bundle do jogo e coloque o recurso obtido legalmente em:
+Crie a pasta de recursos ao lado do bundle do jogo e coloque o recurso obtido legalmente em:
 
 ```text
-build/application/3SX.app/Contents/MacOS/resources/SF33RD.AFS
+build/application/resources/SF33RD.AFS
 ```
 
-O bundle do jogo precisa permitir escrita porque saves, replays, configuracoes, capturas de tela e logs criticos permanecem em `3SX.app/Contents/MacOS/` para manter a operacao portatil.
+Mantenha os dois apps juntos em uma pasta gravavel. O jogo e o configurador usam o mesmo `data/config` ao lado dos bundles. O jogo tambem grava saves e replays em `data/saves/`, logs em `data/` e capturas em `prints/`. Se voce seguiu um guia antigo e guardou arquivos dentro de `3SX.app/Contents/MacOS/`, copie os arquivos que quer preservar para as pastas correspondentes ao lado do bundle antes de atualizar.
 
 > [!WARNING]
 > Se uma configuracao incompleta do CMake deixar `build/` inconsistente, remova `build/CMakeCache.txt` e `build/CMakeFiles/` ou recrie toda a pasta `build/` antes de configurar novamente.

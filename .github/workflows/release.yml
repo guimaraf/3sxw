@@ -3,14 +3,46 @@ name: Release
 on:
   # On the UWP branch, pushing versions/tags must not start remote builds.
   workflow_dispatch:
+    inputs:
+      create_draft:
+        description: Create a GitHub release draft with the validated packages
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  metadata:
+    name: Read desktop version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate version and ref
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::VERSION must contain a desktop version in X.Y.Z format"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Selected tag must be v$version"
+            exit 1
+          fi
+          echo "number=$version" >> "$GITHUB_OUTPUT"
+
   build_linux:
     name: Build Linux
     runs-on: ubuntu-latest
+    needs: metadata
+    env:
+      RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
+      PACKAGE_NAME: 3SX-v${{ needs.metadata.outputs.version }}-x64-linux.tar.gz
 
     steps:
       - name: Checkout repository
@@ -36,20 +68,21 @@ jobs:
         run: cmake --install build --prefix dist
         shell: bash
 
-      - name: Package TGZ
+      - name: Package and verify TAR.GZ
         run: |
           set -euo pipefail
-          SHORT_SHA="${GITHUB_SHA::7}"
-          ARCHIVE_NAME="3SX-${SHORT_SHA}-linux.tar.gz"
-          tar -C dist -czf "${ARCHIVE_NAME}" .
+          tar -C dist -czf "$PACKAGE_NAME" .
+          mkdir verify
+          tar -C verify -xzf "$PACKAGE_NAME"
+          python3 scripts/build/validate-desktop-package.py linux verify build/recomplauncher.json "$RELEASE_VERSION" x64
         shell: bash
 
       - name: Upload Linux release assets
         uses: actions/upload-artifact@v4
         with:
           name: release-assets-linux
-          path: |
-            3SX-*-linux.tar.gz
+          path: ${{ env.PACKAGE_NAME }}
+          if-no-files-found: error
 
       - name: Upload Linux build log
         if: always()
@@ -61,6 +94,9 @@ jobs:
   build_macos:
     name: Build macOS
     runs-on: macos-latest
+    needs: metadata
+    env:
+      RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
 
     steps:
       - name: Checkout repository
@@ -78,28 +114,32 @@ jobs:
           cmake --build build --parallel 2>&1 | tee build.log
         shell: bash
 
-      - name: Package DragNDrop DMG
+      - name: Package and verify DMG
+        id: package
         run: |
           set -euo pipefail
-          cpack -G DragNDrop --config build/CPackConfig.cmake
-
-          DMG_PATH="$(find . -maxdepth 1 -type f -name '*.dmg' | head -n 1)"
-          if [ -z "${DMG_PATH}" ]; then
-            echo "No .dmg package found in build/"
-            exit 1
-          fi
-
-          SHORT_SHA="${GITHUB_SHA::7}"
-          DMG_NAME="3SX-${SHORT_SHA}-macos.dmg"
-          mv "${DMG_PATH}" "${DMG_NAME}"
+          case "$(uname -m)" in
+            arm64) arch=arm64 ;;
+            x86_64) arch=x64 ;;
+            *) echo "Unsupported macOS architecture"; exit 1 ;;
+          esac
+          basename="3SX-v${RELEASE_VERSION}-${arch}-macos"
+          cpack -G DragNDrop --config build/CPackConfig.cmake -B "$PWD" -D "CPACK_PACKAGE_FILE_NAME=$basename"
+          package="$basename.dmg"
+          hdiutil verify "$package"
+          mount_dir=$(mktemp -d)
+          hdiutil attach "$package" -readonly -nobrowse -mountpoint "$mount_dir"
+          trap 'hdiutil detach "$mount_dir" && rmdir "$mount_dir"' EXIT
+          python3 scripts/build/validate-desktop-package.py macos "$mount_dir" build/recomplauncher.json "$RELEASE_VERSION" "$arch"
+          echo "name=$package" >> "$GITHUB_OUTPUT"
         shell: bash
 
       - name: Upload macOS release assets
         uses: actions/upload-artifact@v4
         with:
           name: release-assets-macos
-          path: |
-            3SX-*-macos.dmg
+          path: ${{ steps.package.outputs.name }}
+          if-no-files-found: error
 
       - name: Upload macOS build log
         if: always()
@@ -111,6 +151,10 @@ jobs:
   build_windows:
     name: Build Windows
     runs-on: windows-latest
+    needs: metadata
+    env:
+      RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
+      PACKAGE_NAME: 3SX-v${{ needs.metadata.outputs.version }}-x64-windows.zip
 
     defaults:
       run:
@@ -147,20 +191,27 @@ jobs:
       - name: Install
         run: cmake --install build --prefix dist
 
-      - name: Package ZIP
+      - name: Package and verify ZIP
         shell: pwsh
         run: |
-          $shortSha = "${env:GITHUB_SHA}".Substring(0, 7)
-          $archiveName = "3SX-$shortSha-windows.zip"
+          Compress-Archive -Path 'dist\*' -DestinationPath $env:PACKAGE_NAME
+          Expand-Archive -LiteralPath $env:PACKAGE_NAME -DestinationPath verify
+          python scripts/build/validate-desktop-package.py windows verify build/recomplauncher.json $env:RELEASE_VERSION x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          Compress-Archive -Path "dist\*" -DestinationPath $archiveName -Force
+          foreach ($name in @('SF3.exe', 'sf3config.exe')) {
+              $info = (Get-Item -LiteralPath "verify/bin/$name").VersionInfo
+              if ($info.FileVersion -ne $env:RELEASE_VERSION -or $info.ProductVersion -ne $env:RELEASE_VERSION) {
+                  throw "Unexpected version information in $name"
+              }
+          }
 
       - name: Upload Windows release assets
         uses: actions/upload-artifact@v4
         with:
           name: release-assets-windows
-          path: |
-            3SX-*-windows.zip
+          path: ${{ env.PACKAGE_NAME }}
+          if-no-files-found: error
 
       - name: Upload Windows build log
         if: always()
@@ -169,20 +220,18 @@ jobs:
           name: build-log-windows
           path: build.log
 
-  release:
-    name: Create GitHub release
+  collect_packages:
+    name: Collect release-ready packages
     runs-on: ubuntu-latest
     needs:
+      - metadata
       - build_linux
       - build_macos
       - build_windows
+    env:
+      RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
       - name: Download release assets
         uses: actions/download-artifact@v4
         with:
@@ -190,16 +239,65 @@ jobs:
           merge-multiple: true
           path: release-assets
 
-      - name: Create release and attach platform packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+      - name: Verify the set and generate SHA-256 checksums
+        working-directory: release-assets
+        shell: bash
         run: |
           set -euo pipefail
-          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" release-assets/* --clobber
-          else
-            gh release create "${RELEASE_TAG}" release-assets/* \
-              --title "${RELEASE_TAG}" \
-              --generate-notes
+          shopt -s nullglob
+          windows="3SX-v$RELEASE_VERSION-x64-windows.zip"
+          linux="3SX-v$RELEASE_VERSION-x64-linux.tar.gz"
+          macos=( "3SX-v$RELEASE_VERSION-"*-macos.dmg )
+          files=( * )
+          if [[ ! -s "$windows" || ! -s "$linux" || ${#macos[@]} -ne 1 || ! -s "${macos[0]}" || ${#files[@]} -ne 3 ]]; then
+            echo "::error::Expected exactly one validated package for each desktop platform"
+            exit 1
           fi
+          sha256sum -- "$windows" "$linux" "${macos[0]}" > SHA256SUMS.sha256
+          sha256sum -c SHA256SUMS.sha256
+          printf '### 3SXW %s release packages\n\n`%s`\n' "$RELEASE_VERSION" "3SXW-v$RELEASE_VERSION-release" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload complete release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3SXW-v${{ needs.metadata.outputs.version }}-release
+          path: release-assets/
+          if-no-files-found: error
+
+  draft_release:
+    name: Create optional GitHub release draft
+    if: inputs.create_draft
+    runs-on: ubuntu-latest
+    needs: [metadata, collect_packages]
+    concurrency:
+      group: desktop-release-v${{ needs.metadata.outputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: 3SXW-v${{ needs.metadata.outputs.version }}-release
+          path: release-assets
+
+      - name: Create draft and attach the validated packages
+        working-directory: release-assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ needs.metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.sha256
+          if tagged_commit=$(git rev-parse --verify --quiet "refs/tags/$RELEASE_TAG^{commit}"); then
+            if [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $RELEASE_TAG points to a different commit"
+              exit 1
+            fi
+          fi
+          gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz ./*.dmg SHA256SUMS.sha256 \
+            --draft --target "$GITHUB_SHA" --title "3SXW $RELEASE_TAG" --generate-notes
